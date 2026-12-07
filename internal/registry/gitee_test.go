@@ -22,7 +22,7 @@ func TestGiteeSnapshotDecodesLFSPointers(t *testing.T) {
 	mux.HandleFunc("/repos/hf-models/GLM-4.5/branches/main", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"name":"main","commit":{"sha":"9cfe10c892f5772a937adb8176ce0f7f6900a0dd"}}`))
 	})
-	mux.HandleFunc("/repos/hf-models/GLM-4.5/git/trees/main", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/repos/hf-models/GLM-4.5/git/trees/9cfe10c892f5772a937adb8176ce0f7f6900a0dd", func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Query().Get("recursive") != "1" {
 			t.Errorf("query = %q", r.URL.RawQuery)
 		}
@@ -76,6 +76,39 @@ func TestGiteeMissingRepoIsAbsent(t *testing.T) {
 	}
 }
 
+// The ledger pairs a commit sha with a file listing. Fetching the tree by
+// branch name lets a push land between the branch lookup and the tree read, so
+// state.json records sha A beside B's files — an audit row that never existed.
+// Hugging Face pins its tree to the sha for exactly this reason; the tree must
+// be requested at the commit the ledger stores.
+func TestGiteeTreeIsPinnedToTheRecordedCommit(t *testing.T) {
+	const sha = "9cfe10c892f5772a937adb8176ce0f7f6900a0dd"
+	mux := http.NewServeMux()
+	srv := httptest.NewServer(mux)
+	mux.HandleFunc("/repos/hf-models/GLM-4.5", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"default_branch":"main"}`))
+	})
+	mux.HandleFunc("/repos/hf-models/GLM-4.5/branches/main", func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"name":"main","commit":{"sha":"` + sha + `"}}`))
+	})
+	mux.HandleFunc("/repos/hf-models/GLM-4.5/git/trees/"+sha, func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(`{"truncated":false,"tree":[{"type":"blob","path":"config.json","sha":"s1","size":1007}]}`))
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unexpected request %q — the tree must be read at the commit sha", r.URL.Path)
+		http.NotFound(w, r)
+	})
+
+	g := &Gitee{BaseURL: srv.URL, Client: srv.Client()}
+	st, err := g.Snapshot(context.Background(), "hf-models/GLM-4.5")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !st.Present || st.CommitSha != sha || len(st.Files) != 1 {
+		t.Fatalf("state = %+v", st)
+	}
+}
+
 func TestGiteeRejectedTokenIsAnError(t *testing.T) {
 	// On Gitee, 401 means the access token was rejected (a live public repo
 	// answers 200 anonymously, 401 with a bogus token) — not that the repo is
@@ -105,7 +138,7 @@ func TestGiteeTruncatedTreeIsAnError(t *testing.T) {
 	mux.HandleFunc("/repos/a/b/branches/main", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"commit":{"sha":"abc"}}`))
 	})
-	mux.HandleFunc("/repos/a/b/git/trees/main", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/repos/a/b/git/trees/abc", func(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{"truncated": true, "tree": []}`))
 	})
 

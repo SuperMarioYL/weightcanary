@@ -69,29 +69,44 @@ func renderRegistry(tw *tabwriter.Writer, name string, st state.RegistryState, h
 }
 
 // mirrorDetail describes a mirror's sync state against the Hugging Face source.
+// A partial mirror listing (Gitee LFS pointers the rate limiter kept us from
+// decoding) leaves those files at their ~134-byte pointer size, so a mismatch
+// there means the file could not be read, not that the mirror drifted: content
+// is reported as unverified, and only an actual presence divergence is called
+// divergent.
 func mirrorDetail(hf, mirror state.RegistryState) string {
 	if hf.Error != "" || !hf.Present {
 		return "sync unknown: source unavailable"
 	}
 	s := CompareMirror(hf, mirror)
-	if s.InSync() {
-		if s.Extra > 0 {
-			return fmt.Sprintf("in sync (+%d extra on mirror)", s.Extra)
-		}
-		return "in sync"
-	}
 	var parts []string
 	if s.Missing > 0 {
 		parts = append(parts, fmt.Sprintf("%d missing (%d weights)", s.Missing, s.MissingWeights))
 	}
 	if s.Changed > 0 {
-		parts = append(parts, fmt.Sprintf("%d changed", s.Changed))
+		if mirror.Partial {
+			parts = append(parts, fmt.Sprintf("%d file(s) unread", s.Changed))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d changed", s.Changed))
+		}
 	}
-	detail := "divergent: " + strings.Join(parts, ", ")
 	if s.Extra > 0 {
-		detail += fmt.Sprintf(", +%d extra on mirror", s.Extra)
+		parts = append(parts, fmt.Sprintf("+%d extra on mirror", s.Extra))
 	}
-	return detail
+
+	switch {
+	case s.Missing > 0:
+		// Presence comes from the tree listing, which rate limiting does not
+		// truncate: a missing file stays divergence even in a partial listing.
+		return "divergent: " + strings.Join(parts, ", ")
+	case s.Changed > 0 && mirror.Partial:
+		return "unverified: " + strings.Join(parts, ", ")
+	case s.Changed > 0:
+		return "divergent: " + strings.Join(parts, ", ")
+	case len(parts) > 0:
+		return "in sync (" + strings.Join(parts, ", ") + ")"
+	}
+	return "in sync"
 }
 
 func renderFiles(tw *tabwriter.Writer, name string, st state.RegistryState) {

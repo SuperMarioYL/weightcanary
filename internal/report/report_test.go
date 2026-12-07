@@ -113,6 +113,60 @@ func TestRenderFilesFlag(t *testing.T) {
 	}
 }
 
+// A Gitee listing whose LFS pointer decode was blocked by the rate limiter
+// leaves each weight file at its ~134-byte pointer size and marks the listing
+// Partial. The size difference is a file the poller could not read, not a
+// drifted one — the README promises exactly this ("marked partial and labeled
+// as such in the report — never presented as a verified comparison"). Counting
+// it as a content change turns a transient mirror hiccup into a drift alarm.
+func TestRenderPartialMirrorIsNotDivergence(t *testing.T) {
+	snap := fixture(t)
+	snap.Models[0].Mirrors["gitee"] = state.RegistryState{
+		RepoID: "hf-models/GLM-4.5", Present: true, Partial: true,
+		Files: map[string]state.FileState{
+			"config.json":             {Size: 1007, Present: true},
+			"model-00001.safetensors": {Size: 135, Present: true}, // pointer blob, undecoded
+		},
+		CheckedAt: time.Now().UTC(),
+	}
+
+	var buf bytes.Buffer
+	if err := Render(&buf, snap, false); err != nil {
+		t.Fatal(err)
+	}
+	out := flatten(buf.String())
+	if strings.Contains(out, "divergent") || strings.Contains(out, "1 changed") {
+		t.Fatalf("partial listing reported as content divergence:\n%s", buf.String())
+	}
+	for _, want := range []string{"unverified", "partial listing"} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("report missing %q for a partial mirror:\n%s", want, buf.String())
+		}
+	}
+
+	// Presence is still real in a partial listing: a weight absent from the
+	// tree stays divergence, and the listing is labeled partial.
+	snap.Models[0].Mirrors["gitee"] = state.RegistryState{
+		RepoID: "hf-models/GLM-4.5", Present: true, Partial: true,
+		Files: map[string]state.FileState{
+			"config.json":             {Size: 1007, Present: true},
+			"model-00002.safetensors": {Size: 135, Present: true},
+		},
+		CheckedAt: time.Now().UTC(),
+	}
+	buf.Reset()
+	if err := Render(&buf, snap, false); err != nil {
+		t.Fatal(err)
+	}
+	out = flatten(buf.String())
+	if !strings.Contains(out, "divergent: 1 missing (1 weights)") {
+		t.Fatalf("missing weight not reported as divergence:\n%s", buf.String())
+	}
+	if !strings.Contains(out, "partial listing") {
+		t.Fatalf("partial listing not labeled:\n%s", buf.String())
+	}
+}
+
 func TestCompareMirror(t *testing.T) {
 	hf := state.RegistryState{Present: true, Files: map[string]state.FileState{
 		"config.json":   {Size: 100, Present: true},

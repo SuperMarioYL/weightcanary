@@ -136,7 +136,10 @@ func (g *Gitee) Snapshot(ctx context.Context, repoID string) (state.RegistryStat
 		Tree      []giteeTreeEntry `json:"tree"`
 		Truncated bool             `json:"truncated"`
 	}
-	treeURL := fmt.Sprintf("%s/repos/%s/git/trees/%s?recursive=1", g.BaseURL, repoID, branch)
+	// Read the tree at the commit sha, not the branch: a push landing between
+	// the branch lookup and this call would otherwise pair the sha recorded
+	// above with another commit's file listing.
+	treeURL := fmt.Sprintf("%s/repos/%s/git/trees/%s?recursive=1", g.BaseURL, repoID, head.Commit.Sha)
 	g.throttle()
 	_, code, err = getJSON(ctx, g.Client, g.authed(treeURL), "", &tree)
 	g.backOff(code)

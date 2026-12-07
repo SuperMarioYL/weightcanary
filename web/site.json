@@ -12,7 +12,7 @@
     "content_baseline": "docs/demo-results.json",
     "demo_source": "docs/demo-results.json",
     "content_version": "1",
-    "source_version": "v0.2.0"
+    "source_version": "v0.3.0"
   },
   "hero": {
     "eyebrow": {
@@ -68,8 +68,8 @@
         "en": "Honest handling of the live APIs"
       },
       "body": {
-        "zh": "Hugging Face 对缺失或 gated 仓库返回 401（不是 404），一律按「不存在」报告；ModelScope 用 HTTP 200 + Success=false 表示仓库不存在；Gitee 的 LFS 权重是 134 字节指针，真实 size 和 sha256 从指针内容解码。限流导致查不完的清单被标记为 partial，绝不冒充「已对比」。",
-        "en": "Hugging Face answers 401 (not 404) for missing or gated repos — both reported as absent. ModelScope signals a missing repo with HTTP 200 + Success=false. Gitee stores LFS weights as ~134-byte pointers whose real size and sha256 are decoded from the pointer content. Listings cut short by rate limiting are marked partial — never presented as a verified comparison."
+        "zh": "Hugging Face 对缺失或 gated 仓库返回 401（不是 404），一律按「不存在」报告；ModelScope 用 HTTP 200 + Success=false 表示仓库不存在，其它应用层错误按错误报出，不冒充下架；Gitee 的 LFS 权重是 134 字节指针，真实 size 和 sha256 从指针内容解码。限流没读到的文件标为 unverified 并注明 partial，绝不冒充「已对比」。",
+        "en": "Hugging Face answers 401 (not 404) for missing or gated repos — both reported as absent. ModelScope signals a missing repo with HTTP 200 + Success=false, and any other application error is reported as an error instead of a takedown. Gitee stores LFS weights as ~134-byte pointers whose real size and sha256 are decoded from the pointer content. Files a rate-limited run could not read are reported as unverified on a partial listing — never presented as a verified comparison."
       },
       "chips": [
         "› HF 401 = absent",
@@ -84,8 +84,8 @@
       "en": "Recorded demo"
     },
     "note": {
-      "zh": "以下命令于 2026-09-21 对三个默认模型真实执行（对 huggingface.co / modelscope.cn / gitee.com 的线上只读请求），完整记录见 docs/demo-results.json。Gitee 行在匿名限流时如实报错。",
-      "en": "The commands below ran for real on 2026-09-21 against the three default models (live read-only requests to huggingface.co / modelscope.cn / gitee.com); the full record lives in docs/demo-results.json. The Gitee row fails loudly when anonymously rate-limited."
+      "zh": "以下命令于 2026-12-08 对三个默认模型真实执行（对 huggingface.co / modelscope.cn 的线上只读请求），完整记录见 docs/demo-results.json。本次录制未含 Gitee：匿名配额下逐文件指针解码要几十分钟，设置 GITEE_TOKEN 可跑完整三站。",
+      "en": "The commands below ran for real on 2026-12-08 against the three default models (live read-only requests to huggingface.co / modelscope.cn); the full record lives in docs/demo-results.json. The Gitee mirrors are not in this recording: under the anonymous budget, per-file pointer decoding takes tens of minutes — set GITEE_TOKEN for a full three-site run."
     },
     "source": "https://github.com/SuperMarioYL/weightcanary/blob/main/docs/demo-results.json",
     "steps": [
@@ -101,7 +101,7 @@
         "image": "/assets/demo-0-light.svg",
         "imageDark": "/assets/demo-0-dark.svg",
         "command": "weightcanary --version",
-        "output": "weightcanary version 0.1.0"
+        "output": "weightcanary version 0.3.0"
       },
       {
         "label": {
@@ -123,13 +123,13 @@
           "en": "Snapshot and report"
         },
         "body": {
-          "zh": "watch 三站抓取后输出逐模型报告：HF 行带 commit sha 与总大小，镜像行给出 in sync / divergent 明细；state.json 落盘，提交进 git 即成审计账本。本次运行中 DeepSeek-V3.1 的权重分片与 LFS sha256 跨站一致，漂移的是 README/LICENSE/.gitattributes 与镜像多出的 configuration.json；Gitee 匿名限流如实报错。",
-          "en": "watch polls all three registries and prints the per-model report: HF rows carry the commit sha and total size, mirror rows get in sync / divergent detail; state.json lands on disk, ready to commit as the audit ledger. In this run DeepSeek-V3.1's weight shards and LFS sha256 matched across sites — what drifted was README/LICENSE/.gitattributes plus a mirror-only configuration.json, and the rate-limited Gitee row fails loudly instead of pretending."
+          "zh": "watch 抓取后输出逐模型报告：HF 行带 commit sha 与总大小，镜像行给出 in sync / divergent 明细；state.json 落盘，提交进 git 即成审计账本。本次运行中 DeepSeek-V3.1 的权重分片与 LFS sha256 跨站一致，漂移的是 README/LICENSE/.gitattributes 与镜像多出的 configuration.json；Qwen3-235B-A22B 与 GLM-4.5 只差 .gitattributes 和镜像多出的 configuration.json。",
+          "en": "watch polls the configured registries and prints the per-model report: HF rows carry the commit sha and total size, mirror rows get in sync / divergent detail; state.json lands on disk, ready to commit as the audit ledger. In this run DeepSeek-V3.1's weight shards and LFS sha256 matched across sites — what drifted was README/LICENSE/.gitattributes plus a mirror-only configuration.json; Qwen3-235B-A22B and GLM-4.5 differ only in .gitattributes plus a mirror-only configuration.json."
         },
         "image": "/assets/demo-2-light.svg",
         "imageDark": "/assets/demo-2-dark.svg",
         "command": "weightcanary watch",
-        "output": "weightcanary report — 3 model(s) — generated 2026-09-21T00:12:42Z\n\ndeepseek-ai/DeepSeek-V3.1\n  huggingface  ok     177 files  641.3 GiB  commit c0781d0\n  gitee        error  0 files    0 B        gitee: HTTP 403 fetching hf-models/DeepSeek-V3.1 — rate limited; set GITEE_TOKEN for higher limits\n  modelscope   ok     178 files  641.3 GiB  divergent: 3 changed, +1 extra on mirror\n\nQwen/Qwen3-235B-A22B\n  huggingface  ok     128 files  437.9 GiB  commit 8efa617\n  gitee        error  0 files    0 B        gitee: HTTP 403 fetching hf-models/Qwen3-235B-A22B — rate limited; set GITEE_TOKEN for higher limits\n  modelscope   ok     129 files  437.9 GiB  divergent: 1 changed, +1 extra on mirror\n\nzai-org/GLM-4.5\n  huggingface  ok     101 files  667.5 GiB  commit cbb2c7c\n  gitee        error  0 files    0 B        gitee: HTTP 403 fetching hf-models/GLM-4.5 — rate limited; set GITEE_TOKEN for higher limits\n  modelscope   ok     102 files  667.5 GiB  divergent: 1 changed, +1 extra on mirror"
+        "output": "weightcanary report — 3 model(s) — generated 2026-12-07T18:50:18Z\n\ndeepseek-ai/DeepSeek-V3.1\n  huggingface  ok  177 files  641.3 GiB  commit c0781d0\n  modelscope   ok  178 files  641.3 GiB  divergent: 3 changed, +1 extra on mirror\n\nQwen/Qwen3-235B-A22B\n  huggingface  ok  128 files  437.9 GiB  commit 8efa617\n  modelscope   ok  129 files  437.9 GiB  divergent: 1 changed, +1 extra on mirror\n\nzai-org/GLM-4.5\n  huggingface  ok  101 files  667.5 GiB  commit cbb2c7c\n  modelscope   ok  102 files  667.5 GiB  divergent: 1 changed, +1 extra on mirror"
       }
     ]
   },
@@ -139,8 +139,8 @@
       "en": "Quickstart"
     },
     "body": {
-      "zh": "需要 Go 1.24（或直接下载 Releases 里的二进制）。第一次 watch 约 1 分钟：三站并发抓取，Gitee 大镜像在匿名限流下可能标记为 partial，设置 GITEE_TOKEN 可完整对比。",
-      "en": "Requires Go 1.24 (or grab a binary from Releases). The first watch takes about a minute: all three registries are polled concurrently, and a large Gitee mirror may be marked partial under anonymous rate limiting — set GITEE_TOKEN for a full comparison."
+      "zh": "需要 Go 1.24（或直接下载 Releases 里的二进制）。HF 与 ModelScope 几秒完成；Gitee 大镜像的逐文件指针解码在匿名配额下可能耗时数十分钟，清单标为 partial、读不到的文件标 unverified，设置 GITEE_TOKEN 可快速完整对比。",
+      "en": "Requires Go 1.24 (or grab a binary from Releases). Hugging Face and ModelScope finish in seconds; on a large Gitee mirror the anonymous budget can stretch per-file pointer decoding to tens of minutes, marking the listing partial and its unread files unverified — set GITEE_TOKEN for a fast, full comparison."
     },
     "steps": [
       {
@@ -175,8 +175,8 @@
   },
   "limitations": [
     {
-      "zh": "Gitee 匿名 API 限流严格：大镜像（上百个权重分片）的逐文件指针解码可能耗尽配额，清单会标记为 partial 并在报告中明示；设置 GITEE_TOKEN 可完整对比。",
-      "en": "The anonymous Gitee API rate-limits aggressively: decoding LFS pointers for a large mirror (100+ weight shards) can exhaust the budget, and the listing is then marked partial and labeled in the report. Set GITEE_TOKEN for reliable full runs."
+      "zh": "Gitee 匿名 API 限流严格：大镜像（上百个权重分片）的逐文件指针解码可能耗尽配额，清单会标记为 partial，读不到的文件标为 unverified 并在报告中明示（不冒充 changed）；设置 GITEE_TOKEN 可快速完整对比。",
+      "en": "The anonymous Gitee API rate-limits aggressively: decoding LFS pointers for a large mirror (100+ weight shards) can exhaust the budget, and the listing is then marked partial with its unread files reported as unverified rather than changed. Set GITEE_TOKEN for fast, reliable full runs."
     },
     {
       "zh": "ModelScope 的公开接口不暴露仓库级 commit sha，镜像新鲜度靠文件集 + size + LFS sha256 判定；HF 行带 commit sha。",

@@ -29,7 +29,7 @@
 
 ## 演示
 
-以下是一次真实运行（2026-09-21，对三个默认模型现场抓取；完整记录与输出见 [docs/demo-results.json](docs/demo-results.json)）：
+以下是一次真实运行（2026-12-08，对三个默认模型现场抓取 Hugging Face 与 ModelScope；完整记录与输出见 [docs/demo-results.json](docs/demo-results.json)）：
 
 ```bash
 $ weightcanary init
@@ -40,23 +40,22 @@ wrote models.yaml with the default watchlist:
   zai-org/GLM-4.5            (ModelScope id: ZhipuAI/GLM-4.5)
 
 $ weightcanary watch
-weightcanary report — 3 model(s) — generated 2026-09-21T00:12:42Z
+weightcanary report — 3 model(s) — generated 2026-12-07T18:50:18Z
 
 deepseek-ai/DeepSeek-V3.1
-  huggingface  ok     177 files  641.3 GiB  commit c0781d0
-  gitee        error  0 files    0 B        gitee: HTTP 403 … — rate limited; set GITEE_TOKEN
-  modelscope   ok     178 files  641.3 GiB  divergent: 3 changed, +1 extra on mirror
+  huggingface  ok  177 files  641.3 GiB  commit c0781d0
+  modelscope   ok  178 files  641.3 GiB  divergent: 3 changed, +1 extra on mirror
 
 Qwen/Qwen3-235B-A22B
-  huggingface  ok     128 files  437.9 GiB  commit 8efa617
-  modelscope   ok     129 files  437.9 GiB  divergent: 1 changed, +1 extra on mirror
+  huggingface  ok  128 files  437.9 GiB  commit 8efa617
+  modelscope   ok  129 files  437.9 GiB  divergent: 1 changed, +1 extra on mirror
 
 zai-org/GLM-4.5
-  huggingface  ok     101 files  667.5 GiB  commit cbb2c7c
-  modelscope   ok     102 files  667.5 GiB  divergent: 1 changed, +1 extra on mirror
+  huggingface  ok  101 files  667.5 GiB  commit cbb2c7c
+  modelscope   ok  102 files  667.5 GiB  divergent: 1 changed, +1 extra on mirror
 ```
 
-读法：DeepSeek-V3.1 的权重分片与 LFS sha256 在 HF 与 ModelScope 完全一致，实际漂移的是 `README` / `LICENSE` / `.gitattributes` 和一个镜像多出的 `configuration.json`（逐文件明细在 `--files` 输出里）。Gitee 行在匿名 API 限流时显式报错——工具不会把没查完的镜像说成"已同步"。
+读法：DeepSeek-V3.1 的权重分片与 LFS sha256 在 HF 与 ModelScope 完全一致，实际漂移的是 `README` / `LICENSE` / `.gitattributes` 和一个镜像多出的 `configuration.json`（逐文件明细在 `--files` 输出里）。这次录制只跑 HF 与 ModelScope：Gitee 匿名配额下逐文件指针解码要几十分钟，设置 `GITEE_TOKEN` 就能补上第三站。被限流截断的镜像会标为 partial，读不到的文件标 unverified——工具不会把没查完的镜像说成"已同步"。
 
 ## 快速开始
 
@@ -103,8 +102,8 @@ schedule: cron 或 .github/workflows/watch.yml — 无服务端、无数据库
 每个 registry 一个只读 REST 接口，没有任何 SDK。对线上 API 实测后的真实行为：
 
 - **Hugging Face**：`/api/models/{id}` 取 commit sha，`/tree/{sha}?recursive=true` 取逐文件 size 与 `lfs.oid`（sha256）。没有逐文件 mtime，所以新鲜度靠 size+sha256 对比上一轮快照。缺失或 gated 的仓库返回 HTTP 401（不是 404）——两者都按"不存在"处理。
-- **ModelScope**：`/api/v1/models/{id}/repo/files?Recursive=true` 一次返回全部条目；LFS 权重的 `Sha256` 与 HF 的 `lfs.oid` 一致，可跨站对比。仓库不存在时返回 HTTP 200 + `Success=false`，不是 HTTP 错误。
-- **Gitee**：`/git/trees/{ref}?recursive=1` 列出 blob，但 LFS 权重是 ~134 字节的指针文件——真实 size 和 sha256 要逐个小文件取回指针内容解码。匿名 API 限流严格，大仓库建议设置 `GITEE_TOKEN`；解码不完整的清单会被标记为 partial，报告里明确标注，不会冒充"已对比"。
+- **ModelScope**：`/api/v1/models/{id}/repo/files?Recursive=true` 一次返回全部条目；LFS 权重的 `Sha256` 与 HF 的 `lfs.oid` 一致，可跨站对比。仓库不存在时返回 HTTP 200 + `Success=false`（code `10010205001`，record not found）；同一形态的其它应用层错误（错误的 revision、上游 404、限流）按错误行报出，不当作仓库消失。
+- **Gitee**：`/git/trees/{sha}?recursive=1` 按快照记录的 commit sha 列出 blob（不用分支名，避免两次请求之间落一个 commit），但 LFS 权重是 ~134 字节的指针文件——真实 size 和 sha256 要逐个小文件取回指针内容解码。匿名 API 限流严格，大仓库建议设置 `GITEE_TOKEN`；解码不完整的清单会被标记为 partial，读不到的文件在报告里标为 unverified，不会冒充"已对比"。
 
 ## 能力与集成
 
@@ -162,7 +161,7 @@ CLI 免费开源，本仓库的全部功能（快照、对比、账本、定时 
 
 ## 已知限制
 
-- **Gitee 匿名限流**：大镜像（上百个权重分片）的逐文件指针解码可能耗尽匿名配额；此时清单标记为 partial 并在报告中明示，建议设置 `GITEE_TOKEN`。
+- **Gitee 匿名限流**：大镜像（上百个权重分片）的逐文件指针解码可能耗尽匿名配额；此时清单标记为 partial，读不到的文件标为 unverified 并在报告中明示，建议设置 `GITEE_TOKEN`。
 - **ModelScope 无仓库级 commit sha**：镜像新鲜度靠文件集 + size + LFS sha256 判定（HF 行有 commit sha 可做门控）。
 - **gated 仓库**：HF 对缺失或 gated 仓库都返回 401，统一按"不存在"报告；watch 自己的 gated 仓库请设置 `HF_TOKEN`。
 - **网络位置**：HF API 直连 huggingface.co。hf-mirror.com 只镜像 `/resolve/` 下载路径，其 `/api/*` 行为随地区不同（本构建未验证），因此不能作为 API 层的降级通道。

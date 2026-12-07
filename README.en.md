@@ -29,7 +29,7 @@ The open weights you pinned in production can quietly 404 one morning. WeightCan
 
 ## Demo
 
-The following is a real run (2026-09-21, live against the three default models; the full record lives in [docs/demo-results.json](docs/demo-results.json)):
+The following is a real run (2026-12-08, live against the three default models on Hugging Face and ModelScope; the full record lives in [docs/demo-results.json](docs/demo-results.json)):
 
 ```bash
 $ weightcanary init
@@ -40,23 +40,22 @@ wrote models.yaml with the default watchlist:
   zai-org/GLM-4.5            (ModelScope id: ZhipuAI/GLM-4.5)
 
 $ weightcanary watch
-weightcanary report — 3 model(s) — generated 2026-09-21T00:12:42Z
+weightcanary report — 3 model(s) — generated 2026-12-07T18:50:18Z
 
 deepseek-ai/DeepSeek-V3.1
-  huggingface  ok     177 files  641.3 GiB  commit c0781d0
-  gitee        error  0 files    0 B        gitee: HTTP 403 … — rate limited; set GITEE_TOKEN
-  modelscope   ok     178 files  641.3 GiB  divergent: 3 changed, +1 extra on mirror
+  huggingface  ok  177 files  641.3 GiB  commit c0781d0
+  modelscope   ok  178 files  641.3 GiB  divergent: 3 changed, +1 extra on mirror
 
 Qwen/Qwen3-235B-A22B
-  huggingface  ok     128 files  437.9 GiB  commit 8efa617
-  modelscope   ok     129 files  437.9 GiB  divergent: 1 changed, +1 extra on mirror
+  huggingface  ok  128 files  437.9 GiB  commit 8efa617
+  modelscope   ok  129 files  437.9 GiB  divergent: 1 changed, +1 extra on mirror
 
 zai-org/GLM-4.5
-  huggingface  ok     101 files  667.5 GiB  commit cbb2c7c
-  modelscope   ok     102 files  667.5 GiB  divergent: 1 changed, +1 extra on mirror
+  huggingface  ok  101 files  667.5 GiB  commit cbb2c7c
+  modelscope   ok  102 files  667.5 GiB  divergent: 1 changed, +1 extra on mirror
 ```
 
-How to read it: the DeepSeek-V3.1 weight shards and their LFS sha256 values match exactly between HF and ModelScope — what actually drifted is `README` / `LICENSE` / `.gitattributes` plus one mirror-only `configuration.json` (per-file detail is in the `--files` output). The Gitee row fails loudly when the anonymous API is rate-limited — the tool never reports a half-checked mirror as "in sync".
+How to read it: the DeepSeek-V3.1 weight shards and their LFS sha256 values match exactly between HF and ModelScope — what actually drifted is `README` / `LICENSE` / `.gitattributes` plus one mirror-only `configuration.json` (per-file detail is in the `--files` output). This recording covers HF and ModelScope only: decoding Gitee pointers under the anonymous budget takes tens of minutes, so set `GITEE_TOKEN` to add the third site. A mirror the rate limiter cut short is marked partial with its unread files labeled unverified — never reported as "in sync".
 
 ## Quickstart
 
@@ -103,8 +102,8 @@ schedule: cron or .github/workflows/watch.yml — no server, no database
 One read-only REST endpoint per registry, no SDKs. Behavior verified against the live APIs:
 
 - **Hugging Face**: `/api/models/{id}` for the commit sha, then `/tree/{sha}?recursive=true` for per-file size and `lfs.oid` (sha256). No per-file mtime is exposed, so freshness is size+sha256 comparison against the last snapshot. A missing or gated repo answers HTTP 401 (not 404) — both mean "absent" here.
-- **ModelScope**: `/api/v1/models/{id}/repo/files?Recursive=true` returns the whole listing in one response; the `Sha256` of LFS weights matches HF's `lfs.oid`, so hashes compare across sites. A missing repo answers HTTP 200 with `Success=false`, not an HTTP error.
-- **Gitee**: `/git/trees/{ref}?recursive=1` lists blobs, but LFS weights are ~134-byte pointer files — the real size and sha256 have to be decoded from the pointer content, fetched per small file. The anonymous API rate-limits aggressively; set `GITEE_TOKEN` for large mirrors. Listings with undecoded pointers are marked partial and labeled as such in the report — never presented as a verified comparison.
+- **ModelScope**: `/api/v1/models/{id}/repo/files?Recursive=true` returns the whole listing in one response; the `Sha256` of LFS weights matches HF's `lfs.oid`, so hashes compare across sites. A missing repo answers HTTP 200 with `Success=false` (code `10010205001`, record not found); other application errors in the same envelope — an unresolvable revision, an upstream 404, a throttle — are error rows, not a missing repo.
+- **Gitee**: `/git/trees/{sha}?recursive=1` lists blobs at the commit sha the snapshot records (not the branch name, so a push landing between the two calls cannot mix revisions), but LFS weights are ~134-byte pointer files — the real size and sha256 have to be decoded from the pointer content, fetched per small file. The anonymous API rate-limits aggressively; set `GITEE_TOKEN` for large mirrors. Listings with undecoded pointers are marked partial, the files that could not be read are reported as unverified, and the row is never presented as a verified comparison.
 
 ## Capabilities and integrations
 
@@ -162,7 +161,7 @@ Once a team receives its first real alert from the free CLI, pasting `models.yam
 
 ## Known limitations
 
-- **Gitee anonymous rate limiting**: decoding LFS pointers for a large mirror (over a hundred weight shards) can exhaust the anonymous budget; the listing is then marked partial and labeled in the report. Set `GITEE_TOKEN` for reliable full runs.
+- **Gitee anonymous rate limiting**: decoding LFS pointers for a large mirror (over a hundred weight shards) can exhaust the anonymous budget; the listing is then marked partial, the files that could not be read are reported as unverified, and the row is labeled in the report. Set `GITEE_TOKEN` for reliable full runs.
 - **No ModelScope repo-level commit sha**: mirror freshness is judged by file set + size + LFS sha256 (HF rows carry a commit sha that can gate the comparison).
 - **Gated repos**: HF answers 401 for both missing and gated repos, reported uniformly as absent; set `HF_TOKEN` to watch your own gated repos.
 - **Network position**: the HF poller talks to huggingface.co directly. hf-mirror.com only mirrors the `/resolve/` download paths; its `/api/*` behavior is geo-dependent (not verified in this build), so it cannot serve as an API-level fallback.

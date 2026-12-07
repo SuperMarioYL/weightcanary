@@ -53,6 +53,31 @@ models:
 	}
 }
 
+// The watchlist is decoded fail-open: a key the schema does not know is
+// silently dropped, so a typo ("mirror:" for "mirrors:", or "models_list:")
+// loads without complaint and the model is watched on Hugging Face only. That
+// is a coverage loss with no warning anywhere — the report simply shows no
+// mirror row, which reads exactly like "this model has no mirror".
+func TestLoadRejectsUnknownKeys(t *testing.T) {
+	_, err := Load(writeTemp(t, `
+models:
+  - id: a/b
+    mirror:
+      modelscope: a/b
+`))
+	if err == nil || !strings.Contains(err.Error(), "mirror not found in type") {
+		t.Fatalf("misspelled mirrors key must fail the load, got %v", err)
+	}
+
+	_, err = Load(writeTemp(t, `
+models_list:
+  - id: a/b
+`))
+	if err == nil || !strings.Contains(err.Error(), "models_list not found in type") {
+		t.Fatalf("unknown top-level key must fail the load, got %v", err)
+	}
+}
+
 func TestLoadEmptyAndDuplicate(t *testing.T) {
 	if _, err := Load(writeTemp(t, "models: []\n")); err == nil {
 		t.Fatal("empty watchlist should fail")

@@ -3,6 +3,43 @@
 All notable changes to WeightCanary are documented here, newest first.
 Releases are tagged `vX.Y.Z` on GitHub Releases.
 
+## [v0.3.0] - 2026-12-08
+
+Quiet correctness release — no new features. Four fixes so the ledger and the
+report stop making claims the poller cannot support.
+
+### Fixed
+
+- **Report: a partial listing is no longer read as content divergence.** A
+  Gitee mirror whose LFS pointer decode was cut short by rate limiting keeps
+  each undecoded weight at its ~134-byte pointer size, and the report counted
+  that size mismatch as `divergent: N changed` — a drift alarm for files the
+  poller never read, and the exact opposite of what the README promises. Such
+  rows now read `unverified: N unverified (content unread)` with the partial
+  label; a file actually absent from the tree still reports as divergence,
+  because presence comes from the tree listing that rate limiting does not
+  truncate.
+- **ModelScope: an application error is an error row, not an absent repo.**
+  Every non-success envelope used to be recorded as `absent — repo missing or
+  private`, so an unresolvable revision or an upstream 404 on a repo that
+  plainly exists looked like a mirror takedown. Only the API's own
+  record-not-found code (`10010205001`) means absent now; anything else
+  surfaces as an error row naming the code and message.
+- **Gitee: the tree is read at the recorded commit sha.** The file listing was
+  fetched by branch name while the same snapshot stored the branch head's
+  commit sha, so a push landing between the two calls recorded sha A beside
+  B's files — an audit row that never existed. The tree request now uses the
+  commit sha, matching what the Hugging Face poller already did.
+- **models.yaml: a misspelled key fails the load.** Unknown keys were silently
+  dropped, so `mirror:` (for `mirrors:`) loaded without complaint and the
+  model was watched on Hugging Face only, with no mirror row to hint at the
+  coverage loss. The watchlist is now decoded with unknown-field checking.
+
+### Added
+
+- The version lockstep test also pins `docs/demo-results.json`, whose
+  `implementation_version` had been stale since v0.1.0.
+
 ## [v0.2.0] - 2026-10-31
 
 Quiet correctness release — no new features, three fixes against the central
@@ -39,5 +76,6 @@ promise that the ledger records what is really there.
   ledger, the `watch` / `report` CLI, and the scheduled GitHub Action that
   keeps the ledger fresh.
 
+[v0.3.0]: https://github.com/SuperMarioYL/weightcanary/releases/tag/v0.3.0
 [v0.2.0]: https://github.com/SuperMarioYL/weightcanary/releases/tag/v0.2.0
 [v0.1.0]: https://github.com/SuperMarioYL/weightcanary/releases/tag/v0.1.0

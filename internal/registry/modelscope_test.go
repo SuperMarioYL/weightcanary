@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -63,5 +64,27 @@ func TestModelScopeMissingRepoIsAbsent(t *testing.T) {
 	}
 	if st.Present || st.Error != "" {
 		t.Fatalf("expected absent without error, got %+v", st)
+	}
+}
+
+// Every non-success envelope used to read as "absent", so an application error
+// on a repo that plainly exists — a bad revision, an upstream timeout, a rate
+// limit — rendered as "repo missing or private": a phantom mirror takedown.
+// The envelope below was read off the live API on 2026-12-08
+// (modelscope.cn .../repo/files?Revision=<bogus> on an existing repo).
+func TestModelScopeAppErrorIsNotAbsent(t *testing.T) {
+	const envelope = `{"Code":10990101004,"Message":"获取模型目录树失败，信息：unihub GET /repos/models/deepseek-ai/DeepSeek-V3.1/tree: http=404 code=404 message=resolve revision: 404 Not Found","RequestId":"4ed1a9b4","Success":false}`
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Write([]byte(envelope))
+	}))
+	defer srv.Close()
+
+	ms := &ModelScope{BaseURL: srv.URL, Client: srv.Client()}
+	st, err := ms.Snapshot(context.Background(), "deepseek-ai/DeepSeek-V3.1")
+	if err == nil {
+		t.Fatalf("app error 10990101004 must be an error row, got state %+v", st)
+	}
+	if !strings.Contains(err.Error(), "10990101004") {
+		t.Fatalf("error should name the application code: %v", err)
 	}
 }
